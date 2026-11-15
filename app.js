@@ -1,7 +1,7 @@
 /* =====================================================================
    ByteForge — app.js
    1 Config · 2 Utilities · 3 Auth · 4 Layout/UI · 5 Posts · 6 Comments
-   7 Editor + profile modals · 8 Pages (home, post, auth, profile) · 9 Boot
+   7 Editor + profile modals · 8 Pages (home, post, auth, profile, admin) · 9 Boot
    ===================================================================== */
 'use strict';
 
@@ -15,6 +15,7 @@ const CATEGORIES = ["News", "Reviews", "Tutorials", "Rumors", "Forums"];
 const CAT_ICON   = { News: "📰", Reviews: "⭐", Tutorials: "🛠️", Rumors: "🔮", Forums: "💬" };
 const PAGE_SIZE  = 10;
 const MAX_DEPTH  = 4;   // replies indent this many levels, then stay flat
+const ADMIN_PAGE = 12;  // rows per page in the admin dashboard
 
 const libLoaded = typeof window.supabase?.createClient === "function";
 const configured = libLoaded
@@ -69,7 +70,7 @@ function errMsg(e) {
   const m = (e && (e.message || e.error_description)) || String(e || '');
   const c = e && e.code;
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Network problem. Check your connection and try again.';
-  if (c === '42P01' || c === 'PGRST205' || c === 'PGRST200' || /schema cache/i.test(m)) return 'Database tables not found. Run the SQL from README.md first.';
+  if (['42P01', '42703', 'PGRST205', 'PGRST200', 'PGRST202'].includes(c) || /schema cache|column .* does not exist/i.test(m)) return 'Database tables not found or out of date. Run the SQL from README.md, then admin-dashboard.sql.';
   if (c === '42501' || /row-level security/i.test(m)) return 'You don’t have permission to do that.';
   if (c === 'PGRST116') return 'That item no longer exists, or you don’t have permission to change it.';
   if (c === '23505') return 'That value is already taken.';
@@ -149,6 +150,11 @@ function avatar(p, size = 'md') {
   return `<span class="avatar ${size}" style="--h:${hue}" aria-hidden="true">${initial}</span>`;
 }
 const userLink = (a) => `profile.html?u=${encodeURIComponent((a && a.username) || '')}`;
+const statusLabel = { published: 'Published', pending: 'Awaiting review', rejected: 'Rejected' };
+const statusBadge = (st) => `<span class="status-badge ${esc(st)}">${esc(statusLabel[st] || st)}</span>`;
+const statusNote = (p) => !p.status || p.status === 'published' ? '' : `<div class="status-note ${esc(p.status)}" role="status">${p.status === 'pending'
+  ? 'This post is awaiting admin approval. Only its author and admins can see it.'
+  : 'This post was rejected and is hidden from the public. Only its author and admins can see it. Editing it sends it back for review.'}</div>`;
 const tagsHtml = (tags) => (tags || []).map((t) => `<a class="tag" href="index.html?tag=${encodeURIComponent(t)}">#${esc(t)}</a>`).join('');
 const catBadge = (c, extra = '') => `<a class="cat ${extra}" data-cat="${esc(c)}" href="index.html?cat=${encodeURIComponent(c)}">${esc(c)}</a>`;
 const skelItem = () => '<div class="post-item"><div class="thumb sk"></div><div class="pi-body"><div class="sk sk-line w30"></div><div class="sk sk-line w80 h20"></div><div class="sk sk-line"></div><div class="sk sk-line w60"></div></div></div>';
@@ -293,6 +299,7 @@ function renderUserMenu() {
       <div class="dropdown" id="userDrop" role="menu" hidden>
         <div class="dd-head"><b>${esc(p.username)}${state.isAdmin ? ' <span class="badge-op">Admin</span>' : ''}</b><span class="muted">${esc(state.user.email || '')}</span></div>
         <a role="menuitem" href="profile.html">👤 My profile</a>
+        ${state.isAdmin ? '<a role="menuitem" href="admin.html">🛡 Admin dashboard</a>' : ''}
         <button role="menuitem" data-action="logout">⎋ Log out</button>
       </div>
     </div>`;
@@ -355,6 +362,7 @@ function bindGlobal() {
     else if (a === 'edit-post' && pageHooks.editPost) pageHooks.editPost();
     else if (a === 'delete-post' && pageHooks.deletePost) pageHooks.deletePost();
     else if (a === 'edit-profile' && pageHooks.editProfile) pageHooks.editProfile();
+    else if (a === 'post-status' && pageHooks.postStatus) pageHooks.postStatus(t.dataset.status);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -378,10 +386,11 @@ function bindGlobal() {
 /* ───────────── 5. POSTS (CRUD) ───────────── */
 const POST_SELECT = '*, author:profiles(id,username,avatar_url,bio), comments(count)';
 
-async function fetchPosts({ category, q, tag, authorId, page = 0, size = PAGE_SIZE, orderBy = 'created_at' } = {}) {
+async function fetchPosts({ category, q, tag, authorId, status = 'published', page = 0, size = PAGE_SIZE, orderBy = 'created_at' } = {}) {
   let query = sb.from('posts').select(POST_SELECT, { count: 'exact' });
   if (category) query = query.eq('category', category);
   if (authorId) query = query.eq('author_id', authorId);
+  if (status) query = query.eq('status', status);
   if (tag) query = query.contains('tags', [tag]);
   if (q) {
     const s = q.replace(/[%,()*\\"]/g, ' ').trim();
@@ -399,17 +408,27 @@ async function fetchPost(id) {
   return data;
 }
 async function createPost(v) {
-  const { data, error } = await sb.from('posts').insert({ author_id: state.user.id, ...v }).select('id').single();
+  const { data, error } = await sb.from('posts').insert({ author_id: state.user.id, ...v }).select('id,status').single();
   if (error) throw error;
   return data;
 }
 async function updatePost(id, v) {
-  const { data, error } = await sb.from('posts').update(v).eq('id', id).select('id').single();
+  const { data, error } = await sb.from('posts').update(v).eq('id', id).select('id,status').single();
   if (error) throw error;
   return data;
 }
 async function deletePost(id) {
   const { data, error } = await sb.from('posts').delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || !data.length) throw { code: 'PGRST116' };
+}
+async function setPostStatus(ids, status) {
+  const { data, error } = await sb.from('posts').update({ status }).in('id', ids).select('id');
+  if (error) throw error;
+  if (!data || !data.length) throw { code: 'PGRST116' };
+}
+async function deletePosts(ids) {
+  const { data, error } = await sb.from('posts').delete().in('id', ids).select('id');
   if (error) throw error;
   if (!data || !data.length) throw { code: 'PGRST116' };
 }
@@ -430,7 +449,7 @@ function postItem(p) {
   return `<article class="post-item" data-cat="${esc(p.category)}">
     <a class="thumb" href="post.html?id=${esc(p.id)}" tabindex="-1" aria-hidden="true">${thumbInner(p)}</a>
     <div class="pi-body">
-      <div class="pi-top">${catBadge(p.category)}<span class="muted">${timeAgo(p.created_at)}</span></div>
+      <div class="pi-top">${catBadge(p.category)}${p.status && p.status !== 'published' ? statusBadge(p.status) : ''}<span class="muted">${timeAgo(p.created_at)}</span></div>
       <h3><a href="post.html?id=${esc(p.id)}">${esc(p.title)}</a></h3>
       <p class="excerpt">${esc(excerpt(p.content))}</p>
       <div class="pi-meta">
@@ -575,11 +594,14 @@ function openEditor(post = null) {
     try {
       const values = { title, content, category, tags, cover_url: cover || null };
       if (editing) {
-        await updatePost(post.id, values); closeModal(); toast('Post updated.', 'success');
+        const res = await updatePost(post.id, values); closeModal();
+        toast(res.status === 'pending' && post.status === 'rejected' ? 'Updated and sent back for review.' : 'Post updated.', 'success');
         if (pageHooks.afterEdit) pageHooks.afterEdit(); else location.href = 'post.html?id=' + post.id;
       } else {
-        const { id } = await createPost(values); toast('Post published.', 'success');
-        setTimeout(() => { location.href = 'post.html?id=' + id; }, 500);
+        const { id, status } = await createPost(values);
+        const review = status === 'pending';
+        toast(review ? 'Submitted for review. It appears publicly once an admin approves it.' : 'Post published.', 'success', review ? 6000 : 4200);
+        setTimeout(() => { location.href = 'post.html?id=' + id; }, review ? 1500 : 500);
       }
     } catch (ex) { console.error(ex); err.textContent = errMsg(ex); btn.disabled = false; btn.textContent = editing ? 'Save changes' : 'Publish'; }
   });
@@ -668,11 +690,11 @@ async function initHome() {
   }
   async function loadSidebarData() {
     CATEGORIES.forEach(async (c) => {
-      const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('category', c);
+      const { count } = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('category', c).eq('status', 'published');
       const el = $(`[data-count="${c}"]`); if (el && count != null) el.textContent = count;
     });
     const cloud = $('#tagCloud');
-    const { data, error } = await sb.from('posts').select('tags').order('created_at', { ascending: false }).limit(100);
+    const { data, error } = await sb.from('posts').select('tags').eq('status', 'published').order('created_at', { ascending: false }).limit(100);
     const freq = {}; (data || []).forEach((r) => (r.tags || []).forEach((t) => { freq[t] = (freq[t] || 0) + 1; }));
     const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([t]) => t);
     cloud.innerHTML = error ? '<span class="muted">Couldn’t load tags.</span>' : top.length ? tagsHtml(top) : '<span class="muted">No tags yet.</span>';
@@ -683,7 +705,8 @@ async function initHome() {
 
   // Realtime: tell readers when someone publishes
   sb.channel('posts-feed').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, (pl) => {
-    if (state.user && pl.new && pl.new.author_id === state.user.id) return;
+    if (!pl.new || pl.new.status !== 'published') return;
+    if (state.user && pl.new.author_id === state.user.id) return;
     toast('A new post was just published.', 'info');
     if (feed.page <= 1) { loadFeatured(); feed.load(true); }
   }).subscribe();
@@ -703,7 +726,7 @@ async function initPost() {
   function renderPost() {
     const a = post.author || { username: 'unknown' };
     root.innerHTML = `
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a><span>/</span><a href="index.html?cat=${encodeURIComponent(post.category)}">${esc(post.category)}</a></nav>
+      ${statusNote(post)}<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a><span>/</span><a href="index.html?cat=${encodeURIComponent(post.category)}">${esc(post.category)}</a></nav>
       <header class="post-head">
         ${catBadge(post.category)}
         <h1>${esc(post.title)}</h1>
@@ -723,7 +746,13 @@ async function initPost() {
   }
   function renderOwner() {
     const s = $('#ownerSlot'); if (!s) return;
-    s.innerHTML = canManage() ? '<button class="btn btn-ghost btn-sm" data-action="edit-post">✎ Edit</button><button class="btn btn-danger btn-sm" data-action="delete-post">🗑 Delete</button>' : '';
+    let h = '';
+    if (state.isAdmin) {
+      if (post.status !== 'published') h += '<button class="btn btn-primary btn-sm" data-action="post-status" data-status="published">✓ Approve</button>';
+      if (post.status !== 'rejected') h += `<button class="btn btn-ghost btn-sm" data-action="post-status" data-status="rejected">${post.status === 'published' ? 'Unpublish' : '✕ Reject'}</button>`;
+    }
+    if (canManage()) h += '<button class="btn btn-ghost btn-sm" data-action="edit-post">✎ Edit</button><button class="btn btn-danger btn-sm" data-action="delete-post">🗑 Delete</button>';
+    s.innerHTML = h;
   }
   function renderSidebar() {
     const a = post.author || { username: 'unknown' };
@@ -749,6 +778,11 @@ async function initPost() {
   pageHooks.retry = loadPost;
   pageHooks.afterEdit = loadPost;
   pageHooks.editPost = () => { if (canManage()) openEditor(post); };
+  pageHooks.postStatus = async (st) => {
+    if (!state.isAdmin) return;
+    try { await setPostStatus([post.id], st); toast(st === 'published' ? 'Post approved.' : 'Post hidden from the public.', 'success'); await loadPost(); }
+    catch (e) { console.error(e); toast(errMsg(e), 'error'); }
+  };
   pageHooks.deletePost = async () => {
     if (!canManage()) return;
     const msg = isOwner() ? 'This permanently deletes the post and all of its comments.' : 'You are deleting someone else’s post as an admin. This also deletes all of its comments.';
@@ -978,7 +1012,7 @@ async function initProfile() {
         <div class="load-more"><button class="btn btn-ghost" id="loadMore" hidden>Load more</button></div>`;
       renderActions();
       const feed = createFeed({
-        list: $('#postList'), more: $('#loadMore'), filters: () => ({ authorId: profile.id }),
+        list: $('#postList'), more: $('#loadMore'), filters: () => ({ authorId: profile.id, status: null }),
         empty: () => emptyState('📝', 'No posts yet', isOwn() ? 'Your first post is a couple of clicks away.' : `${profile.username} hasn’t published anything yet.`,
           isOwn() ? '<button class="btn btn-primary" data-action="write">✎ Write a post</button>' : ''),
       });
@@ -994,6 +1028,304 @@ async function initProfile() {
   await load();
 }
 
+/* ---- Admin dashboard: post manager + account manager ---- */
+const pagerHtml = (page, total, size) => {
+  const from = total ? page * size + 1 : 0, to = Math.min(total, (page + 1) * size);
+  return `<span class="muted">${total ? `Showing ${from}–${to} of ${total}` : ''}</span>
+    <span class="pager-btns"><button class="btn btn-ghost btn-sm" data-ad="prev" ${page === 0 ? 'disabled' : ''}>Previous</button>
+    <button class="btn btn-ghost btn-sm" data-ad="next" ${to >= total ? 'disabled' : ''}>Next</button></span>`;
+};
+async function setAdmin(uid, on) {
+  if (on) {
+    const { error } = await sb.from('admins').insert({ user_id: uid });
+    if (error && error.code !== '23505') throw error;
+  } else {
+    const { data, error } = await sb.from('admins').delete().eq('user_id', uid).select('user_id');
+    if (error) throw error;
+    if (!data || !data.length) throw { code: 'PGRST116' };
+  }
+}
+// Creates a member WITHOUT touching the admin's own session (uses a throw-away client that never stores a session).
+async function createAccount({ email, username, password, makeAdmin }) {
+  const { data: taken, error: tErr } = await sb.from('profiles').select('id').ilike('username', escLike(username)).limit(1);
+  if (tErr) throw tErr;
+  if (taken && taken.length) throw new Error('That username is already taken.');
+  const tmp = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'bf-admin-temp' },
+  });
+  const { data, error } = await tmp.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: new URL('auth.html', location.href).href } });
+  if (error) throw error;
+  if (!data.user || (data.user.identities && data.user.identities.length === 0)) throw new Error('That email is already registered.');
+  if (makeAdmin) {
+    try { await setAdmin(data.user.id, true); }
+    catch (e) { throw new Error('Account created, but making it an admin failed: ' + errMsg(e)); }
+  }
+  return { confirmed: !!data.session };
+}
+
+function openAccountEditor(a, onSaved) {
+  const me = a.uid === state.user.id;
+  const m = openModal(`
+    <div class="modal-head"><h2>Edit account</h2><button class="icon-btn" data-action="close-modal" aria-label="Close">✕</button></div>
+    <form id="acForm" novalidate>
+      <div class="form-row"><label>Email</label><input type="text" value="${esc(a.email || '')}" disabled aria-label="Email (read-only)"></div>
+      <div class="form-row"><label for="acUser">Username <span class="hint">3–24 letters, numbers or underscore</span></label><input type="text" id="acUser" maxlength="24" value="${esc(a.username || '')}"></div>
+      <div class="form-row"><label for="acAvatar">Avatar URL <span class="hint">optional</span></label><input type="url" id="acAvatar" value="${esc(a.avatar_url || '')}" placeholder="https://example.com/me.png"></div>
+      <div class="form-row"><label for="acBio">Bio</label><textarea id="acBio" rows="3" maxlength="280">${esc(a.bio || '')}</textarea></div>
+      <label class="switch-row"><input type="checkbox" id="acAdmin" ${a.is_adm ? 'checked' : ''} ${me ? 'disabled' : ''}>
+        <span><b>Admin</b><small class="muted">${me ? 'You can’t change your own role.' : 'Admins can use this dashboard and moderate all content.'}</small></span></label>
+      <p class="form-err" id="acErr" role="alert"></p>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button><button type="submit" class="btn btn-primary" id="acSave">Save changes</button></div>
+    </form>`, { label: 'Edit account' });
+  const err = $('#acErr', m);
+  $('#acForm', m).addEventListener('submit', async (e) => {
+    e.preventDefault(); err.textContent = '';
+    const username = $('#acUser', m).value.trim(), avatarUrl = $('#acAvatar', m).value.trim(), bio = $('#acBio', m).value.trim(), wantAdmin = $('#acAdmin', m).checked;
+    if (checkUsername(username)) return void (err.textContent = checkUsername(username));
+    if (avatarUrl && !isHttpUrl(avatarUrl)) return void (err.textContent = 'Avatar must be a full http(s) URL, or leave it empty.');
+    const btn = $('#acSave', m); btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      const { data, error } = await sb.from('profiles').update({ username, avatar_url: avatarUrl || null, bio: bio || null }).eq('id', a.uid).select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('This account has no profile row to edit.');
+      if (!me && wantAdmin !== a.is_adm) await setAdmin(a.uid, wantAdmin);
+      if (me) { state.profile = { ...state.profile, username, avatar_url: avatarUrl || null, bio: bio || null }; renderUserMenu(); }
+      closeModal(); toast('Account updated.', 'success'); onSaved();
+    } catch (ex) {
+      console.error(ex); err.textContent = ex && ex.code === '23505' ? 'That username is already taken.' : errMsg(ex);
+      btn.disabled = false; btn.textContent = 'Save changes';
+    }
+  });
+}
+
+function openAccountCreator(onSaved) {
+  const m = openModal(`
+    <div class="modal-head"><h2>Add account</h2><button class="icon-btn" data-action="close-modal" aria-label="Close">✕</button></div>
+    <form id="nwForm" novalidate>
+      <div class="form-row"><label for="nwEmail">Email</label><input type="email" id="nwEmail" autocomplete="off" placeholder="member@example.com"></div>
+      <div class="form-row"><label for="nwUser">Username <span class="hint">3–24 letters, numbers or underscore</span></label><input type="text" id="nwUser" maxlength="24" autocomplete="off"></div>
+      <div class="form-row"><label for="nwPass">Password <span class="hint">6+ characters with upper, lower and a number</span></label><input type="password" id="nwPass" autocomplete="new-password"></div>
+      <label class="switch-row"><input type="checkbox" id="nwAdmin"><span><b>Make this account an admin</b><small class="muted">Gives full dashboard and moderation access.</small></span></label>
+      <p class="hint-line">If “Confirm email” is on in Supabase, the new member gets an email and must confirm before logging in.</p>
+      <p class="form-err" id="nwErr" role="alert"></p>
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button><button type="submit" class="btn btn-primary" id="nwSave">Create account</button></div>
+    </form>`, { label: 'Add account' });
+  const err = $('#nwErr', m);
+  $('#nwForm', m).addEventListener('submit', async (e) => {
+    e.preventDefault(); err.textContent = '';
+    const email = $('#nwEmail', m).value.trim(), username = $('#nwUser', m).value.trim(), password = $('#nwPass', m).value, makeAdmin = $('#nwAdmin', m).checked;
+    const bad = checkEmail(email) || checkUsername(username) || checkPassword(password);
+    if (bad) return void (err.textContent = bad);
+    const btn = $('#nwSave', m); btn.disabled = true; btn.textContent = 'Creating…';
+    try {
+      const { confirmed } = await createAccount({ email, username, password, makeAdmin });
+      closeModal();
+      toast(confirmed ? `Account created for ${email}.` : `Account created. A confirmation email was sent to ${email}.`, 'success', 6000);
+      onSaved();
+    } catch (ex) { console.error(ex); err.textContent = errMsg(ex); btn.disabled = false; btn.textContent = 'Create account'; }
+  });
+}
+
+async function initAdmin() {
+  const root = $('#adminRoot');
+  if (!sb) { root.innerHTML = setupState(); return; }
+  await authReady;
+  if (!state.user) { goAuth(); return; }
+  if (!state.isAdmin) {
+    root.innerHTML = emptyState('🛡️', 'Admins only', 'Your account doesn’t have admin access. README section 4 shows how to add one.', '<a class="btn btn-primary" href="index.html">Back to home</a>');
+    return;
+  }
+  document.title = `Admin dashboard · ${SITE_NAME}`;
+  root.innerHTML = `<div class="stat-row" id="adminStats"></div>
+    <div class="tabs admin-tabs" role="tablist" aria-label="Dashboard sections">
+      <button type="button" role="tab" id="tabPosts" aria-selected="true">Posts <span class="count-pill" id="pendingPill" hidden></span></button>
+      <button type="button" role="tab" id="tabAccounts" aria-selected="false">Accounts</button></div>
+    <section id="panelPosts" aria-labelledby="tabPosts"></section>
+    <section id="panelAccounts" aria-labelledby="tabAccounts" hidden></section>`;
+  pageHooks.onAuth = (signedIn) => { if (!signedIn) location.href = 'index.html'; };
+
+  async function loadStats() {
+    const head = (t, st) => { let q = sb.from(t).select('id', { count: 'exact', head: true }); if (st) q = q.eq('status', st); return q; };
+    try {
+      const [pub, pend, rej, acc] = await Promise.all([head('posts', 'published'), head('posts', 'pending'), head('posts', 'rejected'), head('profiles')]);
+      const n = (r) => r.count ?? 0;
+      $('#adminStats').innerHTML = [['Published', n(pub)], ['Awaiting review', n(pend)], ['Rejected', n(rej)], ['Accounts', n(acc)]]
+        .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+      const pill = $('#pendingPill'); pill.textContent = n(pend); pill.hidden = !n(pend);
+    } catch (e) { console.error(e); }
+  }
+
+  /* ===== Post manager ===== */
+  const pf = { q: '', status: '', category: '', page: 0, rows: [], total: 0, selected: new Set() };
+  const pp = $('#panelPosts');
+  pp.innerHTML = `
+    <div class="admin-bar">
+      <div class="admin-filters">
+        <input type="search" id="apQ" placeholder="Search title or content…" aria-label="Search posts" maxlength="80">
+        <select id="apStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="pending">Awaiting review</option><option value="published">Published</option><option value="rejected">Rejected</option></select>
+        <select id="apCat" aria-label="Filter by category"><option value="">All categories</option>${CATEGORIES.map((c) => `<option>${c}</option>`).join('')}</select>
+      </div>
+      <button class="btn btn-primary btn-sm" data-ad="new-post">✎ New post</button>
+    </div>
+    <label class="switch-row"><input type="checkbox" id="apApproval" disabled>
+      <span><b>Require approval for new posts</b><small class="muted">When on, posts from members stay hidden until you approve them. Your own posts always publish immediately.</small></span></label>
+    <div class="bulk-bar" id="apBulk" hidden><b id="apBulkN"></b>
+      <button class="btn btn-primary btn-sm" data-ad="bulk-approve">✓ Approve</button><button class="btn btn-ghost btn-sm" data-ad="bulk-reject">✕ Reject</button>
+      <button class="btn btn-danger btn-sm" data-ad="bulk-delete">🗑 Delete</button><button class="btn btn-ghost btn-sm" data-ad="clear">Clear</button></div>
+    <div class="table-wrap"><table class="admin-table"><thead><tr>
+      <th><input type="checkbox" id="apAll" aria-label="Select all posts on this page"></th><th>Post</th><th>Category</th><th>Status</th><th>Date</th><th class="num">Views</th><th>Actions</th>
+    </tr></thead><tbody id="apBody"></tbody></table></div>
+    <div class="pager" id="apPager"></div>`;
+  const skelRow = (cols) => `<tr><td colspan="${cols}"><div class="sk sk-line"></div><div class="sk sk-line w60"></div></td></tr>`;
+
+  function postRow(p) {
+    const a = p.author || { username: 'unknown' };
+    return `<tr data-id="${esc(p.id)}">
+      <td><input type="checkbox" class="row-check" aria-label="Select post" ${pf.selected.has(p.id) ? 'checked' : ''}></td>
+      <td class="t-title"><a href="post.html?id=${esc(p.id)}">${esc(p.title)}</a><small class="muted">by <a href="${userLink(a)}">${esc(a.username)}</a></small></td>
+      <td><span class="cat" data-cat="${esc(p.category)}">${esc(p.category)}</span></td>
+      <td>${statusBadge(p.status)}</td>
+      <td class="muted nowrap">${fmtDate(p.created_at)}</td><td class="num">${p.views || 0}</td>
+      <td><div class="row-actions">
+        ${p.status !== 'published' ? '<button class="btn btn-primary btn-sm" data-ad="approve">✓ Approve</button>' : ''}
+        ${p.status !== 'rejected' ? `<button class="btn btn-ghost btn-sm" data-ad="reject">${p.status === 'published' ? 'Unpublish' : '✕ Reject'}</button>` : ''}
+        <button class="btn btn-ghost btn-sm" data-ad="edit">Edit</button><button class="btn btn-danger btn-sm" data-ad="delete">Delete</button></div></td></tr>`;
+  }
+  function updateBulk() {
+    const n = pf.selected.size, ids = pf.rows.map((r) => r.id);
+    $('#apBulk').hidden = !n; $('#apBulkN').textContent = n + ' selected';
+    $('#apAll').checked = ids.length > 0 && ids.every((id) => pf.selected.has(id));
+  }
+  async function loadPosts() {
+    $('#apBody').innerHTML = skelRow(7);
+    try {
+      const { posts, total } = await fetchPosts({ q: pf.q, status: pf.status || null, category: pf.category, page: pf.page, size: ADMIN_PAGE });
+      if (!posts.length && pf.page > 0) { pf.page--; return loadPosts(); }
+      pf.rows = posts; pf.total = total;
+      $('#apBody').innerHTML = posts.length ? posts.map(postRow).join('')
+        : `<tr><td colspan="7">${emptyState('📭', 'No posts match', pf.q || pf.status || pf.category ? 'Try clearing a filter.' : 'Nothing has been posted yet.')}</td></tr>`;
+      $('#apPager').innerHTML = pagerHtml(pf.page, total, ADMIN_PAGE); updateBulk();
+    } catch (e) { console.error(e); pageHooks.retry = loadPosts; $('#apBody').innerHTML = `<tr><td colspan="7">${errorState(errMsg(e))}</td></tr>`; }
+  }
+  async function loadSetting() {
+    const box = $('#apApproval');
+    const { data, error } = await sb.from('site_settings').select('value').eq('key', 'require_approval').maybeSingle();
+    if (error) { toast(errMsg(error), 'error'); return; }
+    box.checked = !!data && data.value === 'true'; box.disabled = false;
+  }
+  async function moderate(ids, status) {
+    if (!ids.length) return;
+    await setPostStatus(ids, status);
+    toast(`${ids.length} post${ids.length > 1 ? 's' : ''} ${status === 'published' ? 'approved' : 'rejected'}.`, 'success');
+    pf.selected.clear(); await Promise.all([loadPosts(), loadStats()]);
+  }
+  async function removePosts(ids) {
+    if (!ids.length) return;
+    const msg = ids.length > 1 ? `Delete ${ids.length} posts and all their comments? This can’t be undone.` : 'Delete this post and all its comments? This can’t be undone.';
+    if (!(await confirmDialog(msg, ids.length > 1 ? `Delete ${ids.length} posts` : 'Delete post'))) return;
+    await deletePosts(ids);
+    toast(`${ids.length} post${ids.length > 1 ? 's' : ''} deleted.`, 'success');
+    pf.selected.clear(); await Promise.all([loadPosts(), loadStats()]);
+  }
+  const resetPosts = () => { pf.page = 0; pf.selected.clear(); loadPosts(); };
+  pp.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ad]'); if (!b) return;
+    const act = b.dataset.ad, tr = b.closest('tr'), id = tr && tr.dataset.id;
+    try {
+      if (act === 'new-post') openEditor();
+      else if (act === 'prev') { pf.page--; pf.selected.clear(); loadPosts(); }
+      else if (act === 'next') { pf.page++; pf.selected.clear(); loadPosts(); }
+      else if (act === 'clear') { pf.selected.clear(); $$('.row-check', pp).forEach((c) => { c.checked = false; }); updateBulk(); }
+      else if (act === 'edit') { const p = pf.rows.find((x) => x.id === id); if (p) openEditor(p); }
+      else if (act === 'approve') await moderate([id], 'published');
+      else if (act === 'reject') await moderate([id], 'rejected');
+      else if (act === 'delete') await removePosts([id]);
+      else if (act === 'bulk-approve') await moderate([...pf.selected], 'published');
+      else if (act === 'bulk-reject') await moderate([...pf.selected], 'rejected');
+      else if (act === 'bulk-delete') await removePosts([...pf.selected]);
+    } catch (ex) { console.error(ex); toast(errMsg(ex), 'error'); }
+  });
+  pp.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.classList.contains('row-check')) { const id = t.closest('tr').dataset.id; if (t.checked) pf.selected.add(id); else pf.selected.delete(id); updateBulk(); }
+    else if (t.id === 'apAll') { pf.rows.forEach((r) => { if (t.checked) pf.selected.add(r.id); else pf.selected.delete(r.id); }); $$('.row-check', pp).forEach((c) => { c.checked = t.checked; }); updateBulk(); }
+    else if (t.id === 'apStatus' || t.id === 'apCat') { pf.status = $('#apStatus').value; pf.category = $('#apCat').value; resetPosts(); }
+    else if (t.id === 'apApproval') {
+      const want = t.checked; t.disabled = true;
+      const { error } = await sb.from('site_settings').upsert({ key: 'require_approval', value: String(want) }, { onConflict: 'key' });
+      t.disabled = false;
+      if (error) { t.checked = !want; toast(errMsg(error), 'error'); }
+      else toast(want ? 'New posts from members now need your approval.' : 'New posts from members now publish immediately.', 'success');
+    }
+  });
+  $('#apQ').addEventListener('input', debounce((e) => { pf.q = e.target.value.trim().slice(0, 80); resetPosts(); }, 350));
+  pageHooks.afterEdit = () => { loadPosts(); loadStats(); };
+
+  /* ===== Account manager ===== */
+  const af = { q: '', page: 0, rows: [], total: 0 };
+  const ap = $('#panelAccounts');
+  ap.innerHTML = `
+    <div class="admin-bar"><div class="admin-filters"><input type="search" id="acQ" placeholder="Search email or username…" aria-label="Search accounts" maxlength="80"></div>
+      <button class="btn btn-primary btn-sm" data-ad="new-account">+ Add account</button></div>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>Account</th><th>Email</th><th>Role</th><th class="num">Posts</th><th>Joined</th><th>Last login</th><th>Actions</th></tr></thead>
+      <tbody id="acBody"></tbody></table></div>
+    <div class="pager" id="acPager"></div>`;
+  function accountRow(a) {
+    const me = a.uid === state.user.id;
+    return `<tr data-uid="${esc(a.uid)}">
+      <td><div class="acct">${avatar({ username: a.username, avatar_url: a.avatar_url }, 'sm')}<span><a href="profile.html?u=${encodeURIComponent(a.username || '')}">${esc(a.username || '(no profile)')}</a>${me ? ' <small class="muted">you</small>' : ''}</span></div></td>
+      <td class="nowrap">${esc(a.email || '')}${a.confirmed ? '' : ' <span class="status-badge pending">Unconfirmed</span>'}</td>
+      <td>${a.is_adm ? '<span class="badge-op">Admin</span>' : '<span class="muted">Member</span>'}</td>
+      <td class="num">${a.post_count}</td><td class="muted nowrap">${fmtDate(a.joined_at)}</td><td class="muted nowrap">${a.last_sign_in ? timeAgo(a.last_sign_in) : 'Never'}</td>
+      <td><div class="row-actions"><button class="btn btn-ghost btn-sm" data-ad="edit-account">Edit</button>
+        ${me ? '' : `<button class="btn btn-ghost btn-sm" data-ad="toggle-admin">${a.is_adm ? 'Remove admin' : 'Make admin'}</button>`}</div></td></tr>`;
+  }
+  async function loadAccounts() {
+    $('#acBody').innerHTML = skelRow(7);
+    try {
+      const { data, error } = await sb.rpc('admin_list_users', { p_search: af.q, p_limit: ADMIN_PAGE, p_offset: af.page * ADMIN_PAGE });
+      if (error) throw error;
+      af.rows = data || [];
+      if (!af.rows.length && af.page > 0) { af.page--; return loadAccounts(); }
+      af.total = af.rows.length ? Number(af.rows[0].total_count) : 0;
+      $('#acBody').innerHTML = af.rows.length ? af.rows.map(accountRow).join('') : `<tr><td colspan="7">${emptyState('👥', 'No accounts found', af.q ? 'Try a different search.' : '')}</td></tr>`;
+      $('#acPager').innerHTML = pagerHtml(af.page, af.total, ADMIN_PAGE);
+    } catch (e) { console.error(e); pageHooks.retry = loadAccounts; $('#acBody').innerHTML = `<tr><td colspan="7">${errorState(errMsg(e))}</td></tr>`; }
+  }
+  ap.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ad]'); if (!b) return;
+    const act = b.dataset.ad, tr = b.closest('tr'), a = tr && af.rows.find((x) => x.uid === tr.dataset.uid);
+    try {
+      if (act === 'prev') { af.page--; loadAccounts(); }
+      else if (act === 'next') { af.page++; loadAccounts(); }
+      else if (act === 'new-account') openAccountCreator(() => { loadAccounts(); loadStats(); });
+      else if (act === 'edit-account' && a) openAccountEditor(a, loadAccounts);
+      else if (act === 'toggle-admin' && a) {
+        const msg = a.is_adm ? `Remove admin access from ${a.username || a.email}?` : `Give ${a.username || a.email} full admin access?`;
+        if (!(await confirmDialog(msg, a.is_adm ? 'Remove admin' : 'Make admin'))) return;
+        await setAdmin(a.uid, !a.is_adm);
+        toast(a.is_adm ? 'Admin access removed.' : 'Admin access granted.', 'success'); loadAccounts();
+      }
+    } catch (ex) { console.error(ex); toast(errMsg(ex), 'error'); }
+  });
+  $('#acQ').addEventListener('input', debounce((e) => { af.q = e.target.value.trim().slice(0, 80); af.page = 0; loadAccounts(); }, 350));
+
+  /* ===== Tabs ===== */
+  let accountsLoaded = false;
+  function showTab(which) {
+    const posts = which === 'posts';
+    $('#tabPosts').setAttribute('aria-selected', String(posts)); $('#tabAccounts').setAttribute('aria-selected', String(!posts));
+    pp.hidden = !posts; ap.hidden = posts;
+    pageHooks.afterEdit = () => { loadPosts(); loadStats(); };
+    if (!posts && !accountsLoaded) { accountsLoaded = true; loadAccounts(); }
+    pageHooks.retry = posts ? loadPosts : loadAccounts;
+  }
+  $('#tabPosts').addEventListener('click', () => showTab('posts'));
+  $('#tabAccounts').addEventListener('click', () => showTab('accounts'));
+  showTab('posts');
+  await Promise.all([loadStats(), loadSetting(), loadPosts()]);
+}
+
 /* ───────────── 9. BOOT ───────────── */
 async function boot() {
   renderLayout();
@@ -1005,6 +1337,7 @@ async function boot() {
     else if (page === 'post') await initPost();
     else if (page === 'auth') await initAuthPage();
     else if (page === 'profile') await initProfile();
+    else if (page === 'admin') await initAdmin();
   } catch (e) { console.error(e); toast(errMsg(e), 'error'); }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

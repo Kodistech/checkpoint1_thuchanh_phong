@@ -365,3 +365,49 @@ textarea { min-height: 90px; resize: vertical; line-height: 1.55; }
   .modal { padding: 18px; }
   .deco.b { font-size: 60px; }
 }
+
+/* ───────── Admin dashboard + post status ───────── */
+.page-title { margin: 0 0 18px; font-size: 1.6rem; letter-spacing: -.02em; }
+.stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 22px; }
+.stat { display: flex; flex-direction: column; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); line-height: 1.25; }
+.stat b { font-size: 1.75rem; letter-spacing: -.02em; }
+.stat span { color: var(--muted); font-size: .82rem; }
+.admin-tabs { max-width: 340px; margin-bottom: 18px; }
+.admin-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.admin-filters { display: flex; flex: 1; flex-wrap: wrap; gap: 8px; }
+.admin-filters input[type="search"] { width: 100%; max-width: 280px; }
+.admin-filters select { width: auto; min-width: 150px; }
+.switch-row { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; }
+.switch-row input { flex: none; width: 18px; height: 18px; margin-top: 3px; accent-color: var(--accent); }
+.switch-row span { display: flex; flex-direction: column; line-height: 1.4; }
+.switch-row small { font-size: .8rem; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 12px; background: rgba(255, 122, 26, .1); }
+.bulk-bar b { margin-right: auto; font-size: .88rem; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.admin-table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: .86rem; }
+.admin-table th { padding: 11px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .78rem; font-weight: 600; text-align: left; white-space: nowrap; }
+.admin-table td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.admin-table tbody tr:last-child td { border-bottom: 0; }
+.admin-table tbody tr:hover { background: var(--surface-2); }
+.admin-table .num { text-align: right; }
+.admin-table input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+.admin-table .empty { border: 0; background: none; }
+.nowrap { white-space: nowrap; }
+.t-title { max-width: 340px; }
+.t-title a:first-child { display: block; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.t-title small { font-size: .76rem; }
+.acct { display: flex; align-items: center; gap: 10px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: .84rem; }
+.pager-btns { display: flex; gap: 8px; }
+.status-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.status-badge.published { background: rgba(63, 184, 111, .16); color: var(--ok); }
+.status-badge.pending { background: rgba(245, 177, 61, .18); color: #f5b13d; }
+.status-badge.rejected { background: rgba(240, 82, 79, .16); color: var(--danger); }
+[data-theme="light"] .status-badge.published { color: #1d7a43; }
+[data-theme="light"] .status-badge.pending { color: #8a5200; }
+[data-theme="light"] .status-badge.rejected { color: #c62828; }
+.status-note { margin: 0 0 18px; padding: 12px 16px; border: 1px solid; border-radius: 12px; font-size: .88rem; line-height: 1.5; }
+.status-note.pending { border-color: rgba(245, 177, 61, .5); background: rgba(245, 177, 61, .12); }
+.status-note.rejected { border-color: rgba(240, 82, 79, .5); background: rgba(240, 82, 79, .1); }
+@media (max-width: 760px) { .stat-row { grid-template-columns: repeat(2, 1fr); } }
