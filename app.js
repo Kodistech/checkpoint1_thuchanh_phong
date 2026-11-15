@@ -172,7 +172,7 @@ document.addEventListener('error', (e) => {
 }, true);
 
 /* ───────────── 3. AUTH ───────────── */
-const state = { session: null, user: null, profile: null };
+const state = { session: null, user: null, profile: null, isAdmin: false };
 const pageHooks = {};                                  // each page registers: onAuth, retry, editPost, deletePost, editProfile, afterEdit
 let authReadyResolve; const authReady = new Promise((r) => { authReadyResolve = r; });
 
@@ -194,9 +194,17 @@ async function ensureProfile(user) {
     return { id: user.id, username: (user.email || 'user').split('@')[0].slice(0, 24), avatar_url: null, bio: null, _fallback: true };
   }
 }
+async function checkAdmin(userId) {
+  // Admins live in the `admins` table (see README). RLS only lets you read your own row.
+  try {
+    const { data, error } = await sb.from('admins').select('user_id').eq('user_id', userId).maybeSingle();
+    return !error && !!data;
+  } catch { return false; }
+}
 async function applySession(s) {
   state.session = s; state.user = (s && s.user) || null;
   state.profile = state.user ? await ensureProfile(state.user) : null;
+  state.isAdmin = state.user ? await checkAdmin(state.user.id) : false;
   renderUserMenu();
 }
 async function loadAuth() {
@@ -234,7 +242,7 @@ async function logout() {
   if (!sb) return;
   const { error } = await sb.auth.signOut();
   if (error) return toast(errMsg(error), 'error');
-  goAuth();
+  toast('You’ve been logged out.', 'success');
 }
 
 /* ───────────── 4. LAYOUT / UI ───────────── */
@@ -283,7 +291,7 @@ function renderUserMenu() {
     <div class="user-wrap">
       <button class="avatar-btn" data-action="user" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">${avatar(p, 'sm')}</button>
       <div class="dropdown" id="userDrop" role="menu" hidden>
-        <div class="dd-head"><b>${esc(p.username)}</b><span class="muted">${esc(state.user.email || '')}</span></div>
+        <div class="dd-head"><b>${esc(p.username)}${state.isAdmin ? ' <span class="badge-op">Admin</span>' : ''}</b><span class="muted">${esc(state.user.email || '')}</span></div>
         <a role="menuitem" href="profile.html">👤 My profile</a>
         <button role="menuitem" data-action="logout">⎋ Log out</button>
       </div>
@@ -690,6 +698,7 @@ async function initPost() {
 
   let post = null, comments = [], commentsStarted = false;
   const isOwner = () => !!(state.user && post && post.author_id === state.user.id);
+  const canManage = () => isOwner() || state.isAdmin;
 
   function renderPost() {
     const a = post.author || { username: 'unknown' };
@@ -714,7 +723,7 @@ async function initPost() {
   }
   function renderOwner() {
     const s = $('#ownerSlot'); if (!s) return;
-    s.innerHTML = isOwner() ? '<button class="btn btn-ghost btn-sm" data-action="edit-post">✎ Edit</button><button class="btn btn-danger btn-sm" data-action="delete-post">🗑 Delete</button>' : '';
+    s.innerHTML = canManage() ? '<button class="btn btn-ghost btn-sm" data-action="edit-post">✎ Edit</button><button class="btn btn-danger btn-sm" data-action="delete-post">🗑 Delete</button>' : '';
   }
   function renderSidebar() {
     const a = post.author || { username: 'unknown' };
@@ -739,10 +748,11 @@ async function initPost() {
   }
   pageHooks.retry = loadPost;
   pageHooks.afterEdit = loadPost;
-  pageHooks.editPost = () => { if (isOwner()) openEditor(post); };
+  pageHooks.editPost = () => { if (canManage()) openEditor(post); };
   pageHooks.deletePost = async () => {
-    if (!isOwner()) return;
-    if (!(await confirmDialog('This permanently deletes the post and all of its comments.', 'Delete post'))) return;
+    if (!canManage()) return;
+    const msg = isOwner() ? 'This permanently deletes the post and all of its comments.' : 'You are deleting someone else’s post as an admin. This also deletes all of its comments.';
+    if (!(await confirmDialog(msg, 'Delete post'))) return;
     try { await deletePost(post.id); toast('Post deleted.', 'success'); setTimeout(() => { location.href = 'index.html'; }, 600); }
     catch (e) { console.error(e); toast(errMsg(e), 'error'); }
   };
@@ -770,7 +780,7 @@ async function initPost() {
       <div class="c-head">${avatar(a, 'sm')}<a class="c-user" href="${userLink(a)}">${esc(a.username)}</a>${post.author_id === c.author_id ? '<span class="badge-op">Author</span>' : ''}
         <time class="muted" datetime="${esc(c.created_at)}" title="${esc(new Date(c.created_at).toLocaleString())}">${timeAgo(c.created_at)}</time>${edited ? '<span class="muted">edited</span>' : ''}</div>
       <div class="c-body prose sm">${renderContent(c.content, { images: false })}</div>
-      <div class="c-actions"><button class="link-btn" data-c="reply">Reply</button>${mine ? '<button class="link-btn" data-c="edit">Edit</button><button class="link-btn" data-c="delete">Delete</button>' : ''}</div>
+      <div class="c-actions"><button class="link-btn" data-c="reply">Reply</button>${mine ? '<button class="link-btn" data-c="edit">Edit</button>' : ''}${mine || state.isAdmin ? '<button class="link-btn" data-c="delete">Delete</button>' : ''}</div>
       <div class="c-form-slot"></div>
       ${c.children.length ? `<ul class="c-children">${c.children.map((x) => commentHtml(x, depth + 1)).join('')}</ul>` : ''}</li>`;
   }
@@ -810,7 +820,9 @@ async function initPost() {
       if (act === 'edit') openForm(li, 'edit', c.content);
       if (act === 'delete') {
         const replies = comments.filter((x) => x.parent_id === cid).length;
-        if (!(await confirmDialog(replies ? 'Deleting this comment also deletes the replies under it.' : 'This comment will be permanently deleted.', 'Delete comment'))) return;
+        const theirs = state.user && c.author_id !== state.user.id;
+        const note = (theirs ? 'You are deleting someone else’s comment as an admin. ' : '') + (replies ? 'This also deletes the replies under it.' : 'It will be permanently deleted.');
+        if (!(await confirmDialog(note, 'Delete comment'))) return;
         try { await deleteComment(cid); toast('Comment deleted.', 'success'); scheduleReload(); } catch (ex) { console.error(ex); toast(errMsg(ex), 'error'); }
       }
     });
