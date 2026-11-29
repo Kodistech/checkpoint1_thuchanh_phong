@@ -16,6 +16,7 @@ const CAT_ICON   = { News: "📰", Reviews: "⭐", Tutorials: "🛠️", Rumors:
 const PAGE_SIZE  = 10;
 const MAX_DEPTH  = 4;   // replies indent this many levels, then stay flat
 const ADMIN_PAGE = 12;  // rows per page in the admin dashboard
+const TOC_MIN    = 2;   // show a table of contents when a post has at least this many headings
 
 const libLoaded = typeof window.supabase?.createClient === "function";
 const configured = libLoaded
@@ -743,6 +744,44 @@ async function initPost() {
       ${(post.tags || []).length ? `<div class="tags">${tagsHtml(post.tags)}</div>` : ''}`;
     renderOwner();
     renderSidebar();
+    buildToc();
+  }
+
+  /* Table of contents: built from the post's ## / ### / #### headings, with scroll-spy. */
+  let tocHeads = [], tocLinks = [], tocBound = false, tocHashDone = false;
+  function buildToc() {
+    tocHeads = $$('.prose h2, .prose h3, .prose h4', root); tocLinks = [];
+    if (tocHeads.length < TOC_MIN) return;
+    const used = new Set();
+    const items = tocHeads.map((h) => {
+      const text = h.textContent.trim();
+      const slug = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'section';
+      let id = 'sec-' + slug, n = 2;
+      while (used.has(id)) id = `sec-${slug}-${n++}`;            // duplicate headings get -2, -3…
+      used.add(id); h.id = id;
+      return { id, level: Number(h.tagName[1]), text };
+    });
+    const base = Math.min(...items.map((i) => i.level));          // indent relative to the highest heading level used
+    const nav = document.createElement('nav');
+    nav.className = 'toc'; nav.setAttribute('aria-label', 'Table of contents');
+    nav.innerHTML = `<details open><summary>Contents <span class="count-pill">${items.length}</span></summary>
+      <ol>${items.map((i) => `<li class="d${i.level - base}"><a href="#${i.id}">${esc(i.text)}</a></li>`).join('')}</ol></details>`;
+    $('.prose', root).before(nav);
+    tocLinks = $$('a', nav);
+    if (!tocBound) { tocBound = true; let ticking = false;
+      window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; updateToc(); }); } }, { passive: true }); }
+    updateToc();
+    if (!tocHashDone) {                                           // opened with #sec-… in the URL: jump there once
+      tocHashDone = true;
+      try { const el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))); if (el && el.scrollIntoView) setTimeout(() => el.scrollIntoView(), 50); } catch { /* bad hash */ }
+    }
+  }
+  function updateToc() {
+    if (!tocLinks.length) return;
+    const header = $('#siteHeader'), line = (header ? header.offsetHeight : 64) + 32;
+    let cur = -1;
+    tocHeads.forEach((h, i) => { if (h.getBoundingClientRect().top <= line) cur = i; });   // last heading above the reading line
+    tocLinks.forEach((a, i) => { a.classList.toggle('active', i === cur); if (i === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
   }
   function renderOwner() {
     const s = $('#ownerSlot'); if (!s) return;

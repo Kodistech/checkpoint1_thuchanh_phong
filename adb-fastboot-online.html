@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADB × Fastboot Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#09090b;--card:#18181b;--card2:#1f1f23;--line:#27272a;--text:#fafafa;--mute:#a1a1aa;
+  --blue:#3b82f6;--violet:#8b5cf6;--red:#ef4444;--green:#22c55e;--amber:#f59e0b;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);font:400 15px/1.6 Inter,system-ui,sans-serif;
+  background:radial-gradient(900px 420px at 15% -10%,rgba(59,130,246,.16),transparent 60%),radial-gradient(800px 400px at 95% -5%,rgba(139,92,246,.15),transparent 60%),var(--bg)}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px 56px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:26px 0 22px}
+.brand{display:flex;align-items:center;gap:14px}
+.logo{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--blue),var(--violet));box-shadow:0 8px 24px rgba(99,102,241,.35)}
+h1{margin:0;font-size:1.35rem;letter-spacing:-.02em}
+h1 span{background:linear-gradient(90deg,var(--blue),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{margin:0;color:var(--mute);font-size:.85rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.full{grid-column:1/-1}
+.card{padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--card);transition:border-color .2s,transform .2s,box-shadow .2s}
+.card:hover{border-color:rgba(139,92,246,.45);transform:translateY(-2px);box-shadow:0 14px 34px rgba(0,0,0,.35)}
+h2{display:flex;align-items:center;gap:10px;margin:0 0 16px;font-size:1rem}
+h2::before{content:"";width:4px;height:18px;border-radius:4px;background:linear-gradient(var(--blue),var(--violet))}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card2);color:var(--text);font:600 .88rem Inter,sans-serif;cursor:pointer;transition:all .18s}
+.btn:hover:not(:disabled){border-color:var(--blue);background:#26262c;transform:translateY(-1px)}
+.btn:disabled{opacity:.38;cursor:not-allowed;filter:grayscale(.6)}
+.btn.primary{border-color:transparent;background:linear-gradient(135deg,var(--blue),var(--violet));color:#fff}
+.btn.primary:hover:not(:disabled){filter:brightness(1.12);background:linear-gradient(135deg,var(--blue),var(--violet))}
+.btn.red{border-color:transparent;background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff}
+.btn.red:hover:not(:disabled){filter:brightness(1.15);background:linear-gradient(135deg,#dc2626,#991b1b)}
+.btn.sm{padding:6px 12px;font-size:.78rem}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card2);font-size:.84rem;font-weight:500}
+.dot{width:9px;height:9px;border-radius:50%;background:#52525b}
+.on .dot{background:var(--green);box-shadow:0 0 10px var(--green)}.on.fb .dot{background:var(--violet);box-shadow:0 0 10px var(--violet)}
+.hint{margin:14px 0 0;color:var(--mute);font-size:.85rem}
+dl{display:grid;grid-template-columns:110px 1fr;gap:10px 14px;margin:0}
+dt{color:var(--mute);font-size:.84rem}dd{margin:0;font:500 .86rem var(--mono);overflow-wrap:anywhere}
+.pwr{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.danger{border-color:rgba(239,68,68,.6);background:linear-gradient(180deg,rgba(239,68,68,.09),var(--card) 40%)}
+.danger:hover{border-color:var(--red)}
+.alert{display:flex;gap:14px;margin-bottom:18px;padding:16px;border:1px solid rgba(239,68,68,.6);border-radius:12px;background:rgba(239,68,68,.12);color:#fecaca}
+.alert svg{flex:none}.alert b{display:block;margin-bottom:4px;color:#fff}.alert ul{margin:6px 0 0;padding-left:18px;font-size:.85rem}
+label{display:block;margin:0 0 6px;color:var(--mute);font-size:.82rem;font-weight:500}
+input[type=text],input[type=file]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#0f0f12;color:var(--text);font:500 .88rem var(--mono)}
+input:focus-visible,.btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input:disabled{opacity:.4;cursor:not-allowed}
+.fields{display:grid;grid-template-columns:1fr 2fr;gap:14px;margin-bottom:14px}
+.ack{display:flex;align-items:flex-start;gap:10px;margin:14px 0;font-size:.86rem;color:#fecaca}.ack input{margin-top:4px;accent-color:var(--red)}
+.bar{height:8px;margin:14px 0 0;border-radius:8px;background:#0f0f12;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--violet));transition:width .15s}
+.banner{display:none;margin:0 0 18px;padding:12px 16px;border:1px solid rgba(245,158,11,.5);border-radius:12px;background:rgba(245,158,11,.1);color:#fde68a;font-size:.88rem}
+#log{height:300px;overflow:auto;padding:14px;border:1px solid var(--line);border-radius:12px;background:#0b0b0e;font:400 .8rem/1.7 var(--mono)}
+.ln .ts{color:#52525b;margin-right:10px}.ln.ok{color:#4ade80}.ln.err{color:#f87171}.ln.warn{color:#fbbf24}.ln.tx{color:#93c5fd}.ln.info{color:#d4d4d8}
+.lang{min-width:44px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}.pwr{grid-template-columns:1fr 1fr}.fields{grid-template-columns:1fr}}
+@media(max-width:480px){header{flex-wrap:wrap}.sub{display:none}dl{grid-template-columns:90px 1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><circle cx="12" cy="18" r="3"/><path d="M12 9l-4 3v3M12 11l4-2"/><rect x="6" y="14" width="2.4" height="2.4"/><circle cx="16.5" cy="8.5" r="1.4"/></svg></div>
+      <div><h1>ADB <span>×</span> Fastboot Online</h1><p class="sub" data-i="sub"></p></div>
+    </div>
+    <button class="btn sm lang" id="langBtn" type="button" aria-label="Language">VI</button>
+  </header>
+
+  <div class="banner" id="banner" role="alert"></div>
+
+  <main class="grid">
+    <!-- Connection -->
+    <section class="card">
+      <h2 data-i="connT"></h2>
+      <div class="row">
+        <button class="btn primary" id="connectBtn" type="button" data-i="connect"></button>
+        <button class="btn" id="disconnectBtn" type="button" data-i="disconnect" disabled></button>
+      </div>
+      <p style="margin:16px 0 0"><span class="badge" id="status"><i class="dot"></i><span id="statusTxt"></span></span></p>
+      <p class="hint" data-i="hint"></p>
+    </section>
+
+    <!-- Device info -->
+    <section class="card">
+      <h2 data-i="infoT"></h2>
+      <dl>
+        <dt data-i="serial"></dt><dd id="iSerial">—</dd>
+        <dt data-i="model"></dt><dd id="iModel">—</dd>
+        <dt data-i="product"></dt><dd id="iProduct">—</dd>
+        <dt data-i="mode"></dt><dd id="iMode">—</dd>
+        <dt data-i="state"></dt><dd id="iState">—</dd>
+      </dl>
+    </section>
+
+    <!-- Power -->
+    <section class="card full">
+      <h2 data-i="pwrT"></h2>
+      <div class="pwr">
+        <button class="btn" data-pwr="reboot" type="button" disabled data-i="reboot"></button>
+        <button class="btn" data-pwr="recovery" type="button" disabled data-i="recovery"></button>
+        <button class="btn" data-pwr="bootloader" type="button" disabled data-i="bootloader"></button>
+        <button class="btn" data-pwr="poweroff" type="button" disabled data-i="poweroff"></button>
+      </div>
+    </section>
+
+    <!-- Flash -->
+    <section class="card danger full">
+      <h2 data-i="flashT"></h2>
+      <div class="alert" role="alert">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+        <div><b data-i="dangerT"></b><span data-i="dangerP"></span>
+          <ul><li data-i="d1"></li><li data-i="d2"></li><li data-i="d3"></li></ul></div>
+      </div>
+      <div class="fields">
+        <div><label for="part" data-i="part"></label><input type="text" id="part" list="parts" placeholder="boot" autocomplete="off" spellcheck="false" disabled>
+          <datalist id="parts"><option value="boot"><option value="init_boot"><option value="vendor_boot"><option value="recovery"><option value="vbmeta"><option value="dtbo"></datalist></div>
+        <div><label for="file" data-i="image"></label><input type="file" id="file" accept=".img,.bin" disabled></div>
+      </div>
+      <label class="ack"><input type="checkbox" id="ack" disabled><span data-i="ack"></span></label>
+      <div style="max-width:320px;margin-bottom:16px"><label for="word" data-i="word"></label><input type="text" id="word" placeholder="FLASH" autocomplete="off" spellcheck="false" disabled></div>
+      <div class="row"><button class="btn red" id="flashBtn" type="button" disabled data-i="flashBtn"></button><span class="hint" style="margin:0" id="flashNote"></span></div>
+      <div class="bar" id="barWrap" hidden><i id="bar"></i></div>
+    </section>
+
+    <!-- Log -->
+    <section class="card full">
+      <h2 data-i="logT"></h2>
+      <div id="log" role="log" aria-live="polite"></div>
+      <div class="row" style="margin-top:12px"><button class="btn sm" id="clearBtn" type="button" data-i="clear"></button><button class="btn sm" id="copyBtn" type="button" data-i="copy"></button></div>
+    </section>
+  </main>
+</div>
+
+<script>
+'use strict';
+/* =========================================================================
+   ADB × Fastboot Online. Pure JavaScript, no libraries.
+   1 i18n · 2 log/UI helpers · 3 WebUSB transport · 4 ADB protocol (+RSA auth)
+   5 Fastboot protocol · 6 Actions · 7 Render / events
+   ========================================================================= */
+const $ = (id) => document.getElementById(id);
+
+/* ---------- 1. i18n (English default, Vietnamese toggle) ---------- */
+const I = {
+  en: {
+    sub: 'Control your Android device from the browser over WebUSB',
+    connT: 'Device connection', connect: 'Connect device', disconnect: 'Disconnect',
+    hint: 'Plug in your phone, then enable USB debugging (ADB) or boot into the bootloader (Fastboot), and click Connect.',
+    stOff: 'Not connected', stAdb: 'Connected, ADB mode', stFb: 'Connected, Fastboot mode',
+    infoT: 'Device information', serial: 'Serial', model: 'Model', product: 'Product', mode: 'Mode', state: 'Connection',
+    pwrT: 'Power control', reboot: 'Reboot', recovery: 'Reboot Recovery', bootloader: 'Reboot Bootloader', poweroff: 'Power Off',
+    flashT: 'Flash ROM', dangerT: 'DANGER: you can permanently brick your device.',
+    dangerP: 'Flashing overwrites a partition on your phone. ',
+    d1: 'A wrong or corrupted image can leave the phone unable to boot.',
+    d2: 'Your bootloader must be unlocked, and unlocking erases all data.',
+    d3: 'Never unplug the cable or close this tab while flashing. You do this at your own risk.',
+    part: 'Partition', image: 'Image file (.img)', ack: 'I understand this can permanently damage my device and I accept full responsibility.',
+    word: 'Type FLASH to confirm', flashBtn: 'Flash image', onlyFb: 'Flashing is only available in Fastboot mode.',
+    logT: 'Activity log', clear: 'Clear', copy: 'Copy', copied: 'Log copied to clipboard.',
+    noUsb: 'This browser does not support WebUSB. Use desktop Chrome, Edge or Opera.',
+    insecure: 'WebUSB needs a secure context. Open this page over HTTPS or from localhost.',
+    cancelled: 'No device was selected (request cancelled).',
+    busy: 'Could not open the USB interface. Run "adb kill-server", close other tools using the phone, and on Windows install the WinUSB driver (Zadig).',
+    denied: 'Access to the USB device was denied by the browser.',
+    noIface: 'No ADB or Fastboot interface found on this device.',
+    timeout: 'The device did not answer in time.',
+    lostDev: 'Device disconnected.',
+    authWait: 'Look at your phone and tap "Allow USB debugging".',
+    okAdb: 'ADB connection established.', okFb: 'Fastboot connection established.',
+    rebooting: 'Command sent. The device is restarting, so reconnect when it is back.',
+    unsupported: 'This bootloader rejected the command: ',
+    needPart: 'Enter a partition name and choose an image file.',
+    tooBig: 'Image is {0} but the device accepts at most {1} per download. Use a smaller (or sparse-split) image such as boot, recovery or vbmeta.',
+    sending: 'Sending {0}…', flashing: 'Writing {0} to partition "{1}"…', done: 'Flash finished successfully.'
+  },
+  vi: {
+    sub: 'Điều khiển thiết bị Android ngay trên trình duyệt qua WebUSB',
+    connT: 'Kết nối thiết bị', connect: 'Kết nối', disconnect: 'Ngắt kết nối',
+    hint: 'Cắm điện thoại, bật Gỡ lỗi USB (ADB) hoặc vào chế độ bootloader (Fastboot), rồi bấm Kết nối.',
+    stOff: 'Chưa kết nối', stAdb: 'Đã kết nối, chế độ ADB', stFb: 'Đã kết nối, chế độ Fastboot',
+    infoT: 'Thông tin thiết bị', serial: 'Số serial', model: 'Model', product: 'Sản phẩm', mode: 'Chế độ', state: 'Kết nối',
+    pwrT: 'Điều khiển nguồn', reboot: 'Khởi động lại', recovery: 'Reboot Recovery', bootloader: 'Reboot Bootloader', poweroff: 'Tắt nguồn',
+    flashT: 'Flash ROM', dangerT: 'NGUY HIỂM: bạn có thể làm hỏng vĩnh viễn thiết bị.',
+    dangerP: 'Flash sẽ ghi đè một phân vùng trên điện thoại. ',
+    d1: 'Ảnh sai hoặc bị lỗi có thể khiến máy không thể khởi động.',
+    d2: 'Bootloader phải được mở khóa, và việc mở khóa sẽ xóa toàn bộ dữ liệu.',
+    d3: 'Không rút cáp hoặc đóng tab khi đang flash. Bạn tự chịu mọi rủi ro.',
+    part: 'Phân vùng', image: 'Tệp ảnh (.img)', ack: 'Tôi hiểu thao tác này có thể làm hỏng thiết bị vĩnh viễn và tự chịu hoàn toàn trách nhiệm.',
+    word: 'Gõ FLASH để xác nhận', flashBtn: 'Flash ảnh', onlyFb: 'Chỉ flash được ở chế độ Fastboot.',
+    logT: 'Nhật ký', clear: 'Xóa', copy: 'Sao chép', copied: 'Đã sao chép nhật ký.',
+    noUsb: 'Trình duyệt này không hỗ trợ WebUSB. Hãy dùng Chrome, Edge hoặc Opera trên máy tính.',
+    insecure: 'WebUSB cần ngữ cảnh an toàn. Hãy mở trang qua HTTPS hoặc localhost.',
+    cancelled: 'Chưa chọn thiết bị nào (đã hủy).',
+    busy: 'Không mở được giao diện USB. Chạy "adb kill-server", đóng các công cụ khác đang dùng điện thoại, và trên Windows hãy cài driver WinUSB (Zadig).',
+    denied: 'Trình duyệt đã từ chối quyền truy cập thiết bị USB.',
+    noIface: 'Không tìm thấy giao diện ADB hoặc Fastboot trên thiết bị.',
+    timeout: 'Thiết bị không phản hồi kịp thời.',
+    lostDev: 'Thiết bị đã ngắt kết nối.',
+    authWait: 'Hãy nhìn điện thoại và chạm "Cho phép gỡ lỗi USB".',
+    okAdb: 'Đã kết nối ADB.', okFb: 'Đã kết nối Fastboot.',
+    rebooting: 'Đã gửi lệnh. Thiết bị đang khởi động lại, hãy kết nối lại khi máy sẵn sàng.',
+    unsupported: 'Bootloader từ chối lệnh: ',
+    needPart: 'Hãy nhập tên phân vùng và chọn tệp ảnh.',
+    tooBig: 'Ảnh nặng {0} nhưng thiết bị chỉ nhận tối đa {1} mỗi lần. Hãy dùng ảnh nhỏ hơn (hoặc đã chia sparse) như boot, recovery hoặc vbmeta.',
+    sending: 'Đang gửi {0}…', flashing: 'Đang ghi {0} vào phân vùng "{1}"…', done: 'Flash hoàn tất.'
+  }
+};
+let lang = 'en';
+try { lang = localStorage.getItem('axf_lang') || 'en'; } catch { /* storage blocked */ }
+const t = (k, ...a) => (I[lang][k] || k).replace(/\{(\d)\}/g, (_, i) => a[i]);
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i]').forEach((el) => { el.textContent = t(el.dataset.i); });
+  $('langBtn').textContent = lang === 'en' ? 'VI' : 'EN';
+  render();
+}
+
+/* ---------- 2. Log + small helpers ---------- */
+const logLines = [];
+function log(msg, level = 'info') {
+  const ts = new Date().toTimeString().slice(0, 8);
+  logLines.push(`[${ts}] ${msg}`);
+  const row = document.createElement('div'); row.className = 'ln ' + level;
+  const a = document.createElement('span'); a.className = 'ts'; a.textContent = `[${ts}]`;
+  const b = document.createElement('span'); b.textContent = msg;
+  row.append(a, b); const box = $('log'); box.appendChild(row); box.scrollTop = box.scrollHeight;
+}
+const enc = (s) => new TextEncoder().encode(s);
+const dec = (b) => new TextDecoder().decode(b);
+const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MiB' : (n / 1024).toFixed(1) + ' KiB');
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) =>
+  setTimeout(() => rej(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), ms))]);
+
+/** Turn any WebUSB / protocol error into a friendly sentence. */
+function explain(e) {
+  switch (e && e.name) {
+    case 'NotFoundError': return t('cancelled');
+    case 'SecurityError': return t('denied');
+    case 'NetworkError': case 'InvalidStateError': return t('busy') + ` (${e.message})`;
+    case 'TimeoutError': return t('timeout');
+    default: return (e && e.message) || String(e);
+  }
+}
+
+/* ---------- 3. WebUSB transport ---------- */
+// ADB interface = class 0xFF / subclass 0x42 / protocol 1. Fastboot = protocol 3.
+const FILTERS = [{ classCode: 0xff, subclassCode: 0x42, protocolCode: 1 }, { classCode: 0xff, subclassCode: 0x42, protocolCode: 3 }];
+const S = { dev: null, iface: 0, epIn: null, epOut: null, mode: null, busy: false, flashing: false,
+            info: { serial: '', model: '', product: '' } };
+
+async function usbOut(buf) {
+  const r = await S.dev.transferOut(S.epOut.endpointNumber, buf);
+  if (r.status !== 'ok') throw new Error('USB write failed: ' + r.status);
+}
+async function usbIn(len) {
+  const r = await S.dev.transferIn(S.epIn.endpointNumber, len);
+  if (r.status === 'stall') await S.dev.clearHalt('in', S.epIn.endpointNumber);
+  if (r.status !== 'ok') throw new Error('USB read failed: ' + r.status);
+  return new Uint8Array(r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength));
+}
+
+/* ---------- 4. ADB protocol ---------- */
+const CMD = { CNXN: 0x4e584e43, AUTH: 0x48545541, OPEN: 0x4e45504f, OKAY: 0x59414b4f, CLSE: 0x45534c43, WRTE: 0x45545257 };
+let adbLocal = 0;
+
+async function adbSend(cmd, a0, a1, data = new Uint8Array(0)) {
+  const h = new DataView(new ArrayBuffer(24));
+  h.setUint32(0, cmd, true); h.setUint32(4, a0, true); h.setUint32(8, a1, true); h.setUint32(12, data.length, true);
+  h.setUint32(16, data.reduce((s, b) => s + b, 0) >>> 0, true);   // checksum (ignored by modern adbd)
+  h.setUint32(20, (cmd ^ 0xffffffff) >>> 0, true);                // magic
+  await usbOut(h.buffer);
+  if (data.length) await usbOut(data);
+}
+async function adbRecv(ms = 15000) {
+  const v = new DataView((await withTimeout(usbIn(24), ms)).buffer);
+  const m = { cmd: v.getUint32(0, true), a0: v.getUint32(4, true), a1: v.getUint32(8, true) }, len = v.getUint32(12, true);
+  m.data = len ? await withTimeout(usbIn(len), ms) : new Uint8Array(0);
+  return m;
+}
+
+/* RSA key for ADB auth, generated once and kept in localStorage so "Always allow" sticks. */
+const b64u = (s) => BigInt('0x' + [...atob(s.replace(/-/g, '+').replace(/_/g, '/'))].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
+const bigToBytes = (x, len, little) => { const o = new Uint8Array(len); for (let i = 0; i < len; i++) { o[little ? i : len - 1 - i] = Number(x & 0xffn); x >>= 8n; } return o; };
+function modPow(b, e, m) { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = r * b % m; e >>= 1n; b = b * b % m; } return r; }
+
+async function getAdbKey() {
+  try { const s = localStorage.getItem('axf_adbkey'); if (s) return JSON.parse(s); } catch { /* ignore */ }
+  const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-1' }, true, ['sign', 'verify']);
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  try { localStorage.setItem('axf_adbkey', JSON.stringify(jwk)); } catch { /* ignore */ }
+  return jwk;
+}
+/** adbd verifies a PKCS#1 v1.5 signature over the 20-byte token WITHOUT hashing it again, so we pad by hand. */
+function signToken(jwk, token) {
+  const prefix = Uint8Array.from('3021300906052b0e03021a05000414'.match(/../g).map((h) => parseInt(h, 16)));
+  const em = new Uint8Array(256); em[1] = 1; em.fill(0xff, 2, 220); em.set(prefix, 221); em.set(token, 221 + prefix.length);
+  const m = BigInt('0x' + [...em].map((b) => b.toString(16).padStart(2, '0')).join(''));
+  return bigToBytes(modPow(m, b64u(jwk.d), b64u(jwk.n)), 256, false);
+}
+/** Android's custom public-key struct: {len, n0inv, modulus LE, R^2 mod n LE, exponent}, base64 + name. */
+function androidPubKey(jwk) {
+  const n = b64u(jwk.n); let inv = n & 0xffffffffn;
+  for (let i = 0; i < 5; i++) inv = BigInt.asUintN(32, inv * (2n - (n & 0xffffffffn) * inv));   // n^-1 mod 2^32
+  const out = new DataView(new ArrayBuffer(524));
+  out.setUint32(0, 64, true); out.setUint32(4, Number(BigInt.asUintN(32, -inv)), true);
+  new Uint8Array(out.buffer).set(bigToBytes(n, 256, true), 8);
+  new Uint8Array(out.buffer).set(bigToBytes((1n << 4096n) % n, 256, true), 264);
+  out.setUint32(520, 65537, true);
+  return enc(btoa(String.fromCharCode(...new Uint8Array(out.buffer))) + ' web@adb\0');
+}
+
+/** Run an ADB service ("shell:...", "reboot:") and return its output. */
+async function adbService(svc, ms = 15000) {
+  const lid = ++adbLocal, chunks = []; let rid = null;
+  await adbSend(CMD.OPEN, lid, 0, enc(svc + '\0'));
+  for (;;) {
+    const m = await adbRecv(ms);
+    if (m.a1 !== lid) continue;
+    if (m.cmd === CMD.OKAY) rid = m.a0;
+    else if (m.cmd === CMD.WRTE) { chunks.push(m.data); await adbSend(CMD.OKAY, lid, m.a0); }
+    else if (m.cmd === CMD.CLSE) { if (m.a0 === 0 && rid === null) throw new Error('Service refused: ' + svc); return dec(Uint8Array.from(chunks.flatMap((c) => [...c]))); }
+  }
+}
+async function adbInit() {
+  await adbSend(CMD.CNXN, 0x01000001, 256 * 1024, enc('host::web\0'));
+  let m = await adbRecv(20000);
+  if (m.cmd === CMD.AUTH) {                              // device asks us to prove who we are
+    const key = await getAdbKey();
+    await adbSend(CMD.AUTH, 2, 0, signToken(key, m.data));   // type 2 = signature
+    m = await adbRecv(20000);
+    if (m.cmd === CMD.AUTH) {                            // key not known yet: offer it, user taps "Allow"
+      log(t('authWait'), 'warn');
+      await adbSend(CMD.AUTH, 3, 0, androidPubKey(key));     // type 3 = public key
+      m = await adbRecv(120000);
+    }
+  }
+  if (m.cmd !== CMD.CNXN) throw new Error('Unexpected ADB reply (0x' + m.cmd.toString(16) + ')');
+  const banner = dec(m.data), get = (k) => (banner.match(new RegExp(k + '=([^;]*)')) || [])[1] || '';
+  S.info.model = get('ro.product.model'); S.info.product = get('ro.product.name') || get('ro.product.device');
+  if (!S.info.serial) S.info.serial = (await adbService('shell:getprop ro.serialno').catch(() => '')).trim();
+}
+
+/* ---------- 5. Fastboot protocol ---------- */
+/** Read replies until OKAY / DATA / FAIL. INFO lines are printed to the log. */
+async function fbRead() {
+  for (;;) {
+    const r = dec(await usbIn(Math.max(64, S.epIn.packetSize || 64))), tag = r.slice(0, 4), body = r.slice(4);
+    if (tag === 'INFO') { log(body, 'tx'); continue; }
+    if (tag === 'FAIL') throw new Error(body || 'FAIL');
+    return { tag, body };
+  }
+}
+async function fbCmd(cmd) { await usbOut(enc(cmd)); return fbRead(); }
+async function fbVar(name) { try { return (await fbCmd('getvar:' + name)).body; } catch { return ''; } }
+async function fbInit() {
+  S.info.product = await fbVar('product'); S.info.model = S.info.product;
+  if (!S.info.serial) S.info.serial = await fbVar('serialno');
+}
+async function fbFlash(part, file) {
+  const max = parseInt(await fbVar('max-download-size'), 16) || parseInt(await fbVar('max-download-size')) || 0x10000000;
+  if (file.size > max) throw new Error(t('tooBig', fmtSize(file.size), fmtSize(max)));
+  log(t('sending', fmtSize(file.size)), 'tx');
+  const r = await fbCmd('download:' + file.size.toString(16).padStart(8, '0'));
+  if (r.tag !== 'DATA') throw new Error('Unexpected reply: ' + r.tag);
+  const CH = 131072;
+  for (let off = 0; off < file.size; off += CH) {
+    await usbOut(await file.slice(off, off + CH).arrayBuffer());
+    $('bar').style.width = Math.round(Math.min(off + CH, file.size) / file.size * 100) + '%';
+  }
+  await fbRead();                                        // OKAY after the download
+  log(t('flashing', file.name, part), 'warn');
+  await fbCmd('flash:' + part);
+}
+
+/* ---------- 6. Actions ---------- */
+async function connect() {
+  if (S.busy) return;
+  if (!navigator.usb) return log(t('noUsb'), 'err');
+  if (!window.isSecureContext) return log(t('insecure'), 'err');
+  S.busy = true; render();
+  try {
+    try { S.dev = await navigator.usb.requestDevice({ filters: FILTERS }); }
+    catch (e) { S.dev = null; if (e.name === 'NotFoundError') { log(t('cancelled'), 'warn'); return; } throw e; }
+    const d = S.dev; await d.open(); if (!d.configuration) await d.selectConfiguration(1);
+    let alt = null;
+    for (const i of d.configuration.interfaces) for (const a of i.alternates)
+      if (!alt && a.interfaceClass === 0xff && a.interfaceSubclass === 0x42 && (a.interfaceProtocol === 1 || a.interfaceProtocol === 3)) { alt = a; S.iface = i.interfaceNumber; }
+    if (!alt) throw new Error(t('noIface'));
+    await d.claimInterface(S.iface); if (alt.alternateSetting) await d.selectAlternateInterface(S.iface, alt.alternateSetting);
+    S.epIn = alt.endpoints.find((e) => e.type === 'bulk' && e.direction === 'in');
+    S.epOut = alt.endpoints.find((e) => e.type === 'bulk' && e.direction === 'out');
+    S.mode = alt.interfaceProtocol === 1 ? 'adb' : 'fastboot';
+    S.info = { serial: d.serialNumber || '', model: '', product: '' };
+    log(`${d.manufacturerName || 'USB'} ${d.productName || ''} (${S.mode.toUpperCase()})`.trim(), 'info');
+    if (S.mode === 'adb') await adbInit(); else await fbInit();
+    log(t(S.mode === 'adb' ? 'okAdb' : 'okFb'), 'ok');
+  } catch (e) { log(explain(e), 'err'); await cleanup(); }
+  finally { S.busy = false; render(); }
+}
+async function cleanup() {
+  const d = S.dev; S.dev = null; S.mode = null; S.info = { serial: '', model: '', product: '' };
+  if (d) { try { await d.releaseInterface(S.iface); } catch { /* ignore */ } try { await d.close(); } catch { /* ignore */ } }
+}
+async function disconnect() { await cleanup(); log(t('lostDev'), 'info'); render(); }
+
+/** Power commands differ slightly between ADB and Fastboot. */
+const PWR = {
+  adb: { reboot: 'reboot:', recovery: 'reboot:recovery', bootloader: 'reboot:bootloader', poweroff: 'shell:reboot -p' },
+  fastboot: { reboot: 'reboot', recovery: 'reboot-recovery', bootloader: 'reboot-bootloader', poweroff: 'oem poweroff' }
+};
+async function power(kind) {
+  if (!S.mode || S.busy) return;
+  const cmd = PWR[S.mode][kind]; S.busy = true; render(); log(`> ${cmd}`, 'tx');
+  try {
+    if (S.mode === 'adb') await adbService(cmd, 4000); else await fbCmd(cmd);
+    log(t('rebooting'), 'ok');
+  } catch (e) {
+    // After a successful reboot the device vanishes mid-command, which is expected.
+    if (['NetworkError', 'NotFoundError', 'TimeoutError', 'InvalidStateError'].includes(e.name) || !S.dev) log(t('rebooting'), 'ok');
+    else log(t('unsupported') + explain(e), 'warn');
+  } finally { S.busy = false; render(); }
+}
+async function flash() {
+  const part = $('part').value.trim(), file = $('file').files[0];
+  if (!part || !file) return log(t('needPart'), 'warn');
+  S.busy = S.flashing = true; $('barWrap').hidden = false; $('bar').style.width = '0'; render();
+  try { await fbFlash(part, file); log(t('done'), 'ok'); }
+  catch (e) { log(explain(e), 'err'); }
+  finally { S.busy = S.flashing = false; $('ack').checked = false; $('word').value = ''; render(); }
+}
+
+/* ---------- 7. Render + events ---------- */
+function render() {
+  const on = !!S.mode, fb = S.mode === 'fastboot';
+  $('status').className = 'badge' + (on ? ' on' + (fb ? ' fb' : '') : '');
+  $('statusTxt').textContent = t(!on ? 'stOff' : fb ? 'stFb' : 'stAdb');
+  $('connectBtn').disabled = S.busy || on; $('disconnectBtn').disabled = S.busy || !on;
+  $('iSerial').textContent = S.info.serial || '—'; $('iModel').textContent = S.info.model || '—';
+  $('iProduct').textContent = S.info.product || '—';
+  $('iMode').textContent = on ? (fb ? 'Fastboot' : 'ADB') : '—'; $('iState').textContent = t(!on ? 'stOff' : fb ? 'stFb' : 'stAdb');
+  document.querySelectorAll('[data-pwr]').forEach((b) => { b.disabled = !on || S.busy; });
+  ['part', 'file', 'ack', 'word'].forEach((id) => { $(id).disabled = !fb || S.busy; });
+  $('flashBtn').disabled = !(fb && !S.busy && $('part').value.trim() && $('file').files[0] && $('ack').checked && $('word').value.trim() === 'FLASH');
+  $('flashNote').textContent = fb ? '' : t('onlyFb');
+}
+$('connectBtn').onclick = connect; $('disconnectBtn').onclick = disconnect; $('flashBtn').onclick = flash;
+document.querySelectorAll('[data-pwr]').forEach((b) => { b.onclick = () => power(b.dataset.pwr); });
+['part', 'file', 'ack', 'word'].forEach((id) => { $(id).addEventListener('input', render); $(id).addEventListener('change', render); });
+$('clearBtn').onclick = () => { $('log').textContent = ''; logLines.length = 0; };
+$('copyBtn').onclick = async () => { try { await navigator.clipboard.writeText(logLines.join('\n')); log(t('copied'), 'ok'); } catch (e) { log(explain(e), 'warn'); } };
+$('langBtn').onclick = () => { lang = lang === 'en' ? 'vi' : 'en'; try { localStorage.setItem('axf_lang', lang); } catch { /* ignore */ } applyLang(); };
+if (navigator.usb) navigator.usb.addEventListener('disconnect', (e) => {
+  if (e.device === S.dev) { S.dev = null; S.mode = null; S.info = { serial: '', model: '', product: '' }; log(t('lostDev'), 'warn'); render(); }
+});
+window.addEventListener('unhandledrejection', (e) => { log(explain(e.reason), 'err'); });
+
+if (!navigator.usb || !window.isSecureContext) {
+  const b = $('banner'); b.style.display = 'block'; b.textContent = t(!navigator.usb ? 'noUsb' : 'insecure');
+}
+applyLang();
+log('ADB × Fastboot Online ready.', 'info');
+</script>
+</body>
+</html>
