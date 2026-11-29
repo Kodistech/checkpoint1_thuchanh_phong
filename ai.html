@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask AI · ByteForge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>try{var t=localStorage.getItem('bf_theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+.ai-wrap { max-width: 760px; margin: 0 auto; }
+.ai-log { display: flex; flex-direction: column; gap: 14px; min-height: 320px; max-height: 60vh; overflow-y: auto; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.ai-msg { max-width: 88%; padding: 10px 14px; border-radius: 12px; overflow-wrap: anywhere; }
+.ai-msg.user { align-self: flex-end; background: linear-gradient(135deg, var(--btn-a), var(--btn-b)); color: #fff; white-space: pre-wrap; }
+.ai-msg.bot { align-self: flex-start; background: var(--surface-2); }
+.ai-msg.err { align-self: flex-start; background: rgba(240, 82, 79, .12); color: var(--danger); }
+.ai-msg.wait { align-self: flex-start; color: var(--muted); }
+.ai-hints { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ai-form { display: flex; gap: 10px; align-items: flex-end; margin-top: 12px; }
+.ai-form textarea { flex: 1; min-height: 48px; max-height: 160px; resize: none; }
+.ai-note { margin: 10px 0 0; color: var(--muted); font-size: .8rem; }
+</style>
+</head>
+<body data-page="ai">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header" id="siteHeader"></header>
+
+<main class="container" id="main">
+  <div id="configBanner" class="banner" hidden style="margin-bottom:18px">
+    <strong>Supabase isn’t connected yet.</strong> Set <code>SUPABASE_URL</code> and
+    <code>SUPABASE_ANON_KEY</code> at the top of <code>app.js</code>.
+  </div>
+  <div class="ai-wrap">
+    <h1 class="page-title">Ask AI</h1>
+    <p class="muted">Questions about Android, ADB, Fastboot and custom ROMs. Answers can be wrong, so double-check before you flash anything.</p>
+    <div id="aiRoot" aria-live="polite"></div>
+  </div>
+</main>
+
+<footer class="site-footer" id="siteFooter"></footer>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+<script>
+(async () => {
+  await authReady;                       // from app.js: resolves once the session is known
+  const root = $('#aiRoot');
+  if (!sb) return;                       // config banner is already shown by app.js
+  pageHooks.onAuth = () => location.reload();
+
+  if (!state.user) {
+    root.innerHTML = '<div class="empty"><div class="empty-ico">🤖</div><h3>Log in to ask the AI</h3><p>The assistant is for members only.</p><div class="empty-actions"><button class="btn btn-primary" id="aiLogin" type="button">Log in</button></div></div>';
+    $('#aiLogin').onclick = () => goAuth();
+    return;
+  }
+
+  const HINTS = ['What is ADB?', 'How do I unlock a bootloader?', 'Fastboot does not detect my phone'];
+  root.innerHTML = `<div class="ai-log" id="aiLog"></div>
+    <div class="ai-hints" id="aiHints">${HINTS.map((h) => `<button type="button" class="chip">${esc(h)}</button>`).join('')}</div>
+    <form class="ai-form" id="aiForm">
+      <textarea id="aiInput" rows="1" maxlength="1000" placeholder="Ask a question" aria-label="Your question"></textarea>
+      <button class="btn btn-primary" id="aiSend" type="submit">Send</button>
+    </form>
+    <p class="ai-note">Enter sends. Shift+Enter adds a new line.</p>`;
+
+  const log = $('#aiLog'), input = $('#aiInput'), send = $('#aiSend');
+  const history = [];
+  let busy = false;
+
+  function add(kind, text) {
+    const d = document.createElement('div');
+    d.className = 'ai-msg ' + kind;
+    if (kind === 'bot') d.innerHTML = '<div class="prose sm">' + renderContent(text, { images: false }) + '</div>';
+    else d.textContent = text;
+    log.appendChild(d); log.scrollTop = log.scrollHeight;
+    return d;
+  }
+  const resize = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+
+  async function ask(q) {
+    q = q.trim();
+    if (!q || busy) return;
+    busy = true; send.disabled = true; $('#aiHints').hidden = true;
+    add('user', q); input.value = ''; resize();
+    const wait = add('wait', 'Thinking…');
+    history.push({ role: 'user', content: q });
+    try {
+      const { data, error } = await sb.functions.invoke('ask-ai', { body: { messages: history.slice(-6) } });
+      if (error || !data || !data.reply) throw error || new Error((data && data.error) || 'Empty reply');
+      history.push({ role: 'assistant', content: data.reply });
+      wait.remove(); add('bot', data.reply);
+    } catch (e) {
+      console.error('ask-ai:', e);
+      history.pop(); wait.remove();
+      const code = e && e.context && e.context.status;
+      add('err', code === 429 ? 'Rate limit reached. Try again later.'
+        : code === 401 ? 'Your session expired. Log in again.'
+        : 'The AI is unavailable right now. Try again in a minute.');
+    } finally { busy = false; send.disabled = false; input.focus(); }
+  }
+
+  $('#aiForm').addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
+  input.addEventListener('input', resize);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(input.value); } });
+  $('#aiHints').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) ask(b.textContent); });
+  add('bot', 'Hi! Ask me anything about ADB, Fastboot or custom ROMs.');
+})();
+</script>
+</body>
+</html>
