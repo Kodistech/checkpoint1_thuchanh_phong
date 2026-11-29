@@ -262,6 +262,7 @@ function renderLayout() {
       <nav class="main-nav" id="mainNav" aria-label="Categories">
         <a href="index.html" data-nav="home">Home</a>
         ${CATEGORIES.map((c) => `<a href="index.html?cat=${c}" data-nav="${c}">${c}</a>`).join('')}
+        <a href="adb-fastboot-online.html" data-nav="adb">🔧 ADB Tool</a>
       </nav>
       <form class="search" id="searchForm" role="search">
         <input type="search" id="searchInput" placeholder="Search posts…" aria-label="Search posts" maxlength="80" autocomplete="off">
@@ -282,7 +283,7 @@ function renderLayout() {
   const f = $('#siteFooter');
   if (f) f.innerHTML = `<div class="container footer-inner">
     <a class="logo" href="index.html"><span class="logo-mark" aria-hidden="true">&lt;/&gt;</span><span>Byte<b>Forge</b></span></a>
-    <nav class="footer-links" aria-label="Footer">${CATEGORIES.map((c) => `<a href="index.html?cat=${c}">${c}</a>`).join('')}<a href="auth.html">Account</a></nav>
+    <nav class="footer-links" aria-label="Footer">${CATEGORIES.map((c) => `<a href="index.html?cat=${c}">${c}</a>`).join('')}<a href="adb-fastboot-online.html">ADB Tool</a><a href="auth.html">Account</a></nav>
     <p class="footer-note">© ${new Date().getFullYear()} ${esc(SITE_NAME)}. An independent community project, inspired by tech forums such as XDA. Not affiliated with XDA.</p>
   </div>`;
   if (!configured) { const b = $('#configBanner'); if (b) b.hidden = false; }
