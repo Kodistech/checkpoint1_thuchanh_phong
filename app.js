@@ -262,8 +262,8 @@ function renderLayout() {
       <nav class="main-nav" id="mainNav" aria-label="Categories">
         <a href="index.html" data-nav="home">Home</a>
         ${CATEGORIES.map((c) => `<a href="index.html?cat=${c}" data-nav="${c}">${c}</a>`).join('')}
-        <a href="ai.html" data-nav="ai">🤖 Ask AI</a>
-        <a href="adb-fastboot-online.html" data-nav="adb">🔧 ADB Tool</a>
+        <a href="ai.html" data-nav="ai">AI</a>
+        <a href="adb-fastboot-online.html" data-nav="adb">ADB</a>
       </nav>
       <form class="search" id="searchForm" role="search">
         <input type="search" id="searchInput" placeholder="Search posts…" aria-label="Search posts" maxlength="80" autocomplete="off">
