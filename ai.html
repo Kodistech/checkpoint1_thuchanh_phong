@@ -64,7 +64,7 @@
       <textarea id="aiInput" rows="1" maxlength="1000" placeholder="Ask a question" aria-label="Your question"></textarea>
       <button class="btn btn-primary" id="aiSend" type="submit">Send</button>
     </form>
-    <p class="ai-note">Enter sends. Shift+Enter adds a new line.</p>`;
+    <p class="ai-note">Enter sends. Shift+Enter adds a new line. Limit: 15 questions per day.</p>`;
 
   const log = $('#aiLog'), input = $('#aiInput'), send = $('#aiSend');
   const history = [];
@@ -99,13 +99,10 @@
       console.error('ask-ai:', e);
       history.pop(); wait.remove();
       const code = e && e.context && e.context.status;
-      let detail = '';
-      try { if (e && e.context && e.context.text) detail = (await e.context.text()).slice(0, 400); } catch (_) {}
-      add('err', (code === 429 ? 'Rate limit reached. Try again later.'
+      add('err', code === 429 ? 'Daily question limit reached. Come back tomorrow.'
         : code === 401 ? 'Your session expired. Log in again.'
         : e && e.message === 'timeout' ? 'The AI took too long. Try again.'
-        : 'The AI is unavailable right now. Try again in a minute.')
-        + (detail ? '\n[debug ' + code + '] ' + detail : ''));
+        : 'The AI is unavailable right now. Try again in a minute.');
     } finally { busy = false; send.disabled = false; input.focus(); }
   }
 
