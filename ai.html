@@ -15,7 +15,7 @@
 .ai-msg { max-width: 88%; padding: 10px 14px; border-radius: 12px; overflow-wrap: anywhere; }
 .ai-msg.user { align-self: flex-end; background: linear-gradient(135deg, var(--btn-a), var(--btn-b)); color: #fff; white-space: pre-wrap; }
 .ai-msg.bot { align-self: flex-start; background: var(--surface-2); }
-.ai-msg.err { align-self: flex-start; background: rgba(240, 82, 79, .12); color: var(--danger); }
+.ai-msg.err { align-self: flex-start; background: rgba(240, 82, 79, .12); color: var(--danger); white-space: pre-wrap; font-size: .85rem; }
 .ai-msg.wait { align-self: flex-start; color: var(--muted); }
 .ai-hints { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ai-form { display: flex; gap: 10px; align-items: flex-end; margin-top: 12px; }
@@ -96,9 +96,12 @@
       console.error('ask-ai:', e);
       history.pop(); wait.remove();
       const code = e && e.context && e.context.status;
-      add('err', code === 429 ? 'Rate limit reached. Try again later.'
+      let detail = '';
+      try { if (e && e.context && e.context.text) detail = (await e.context.text()).slice(0, 400); } catch (_) {}
+      add('err', (code === 429 ? 'Rate limit reached. Try again later.'
         : code === 401 ? 'Your session expired. Log in again.'
-        : 'The AI is unavailable right now. Try again in a minute.');
+        : 'The AI is unavailable right now. Try again in a minute.')
+        + (detail ? '\n[debug ' + code + '] ' + detail : ''));
     } finally { busy = false; send.disabled = false; input.focus(); }
   }
 
