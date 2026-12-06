@@ -88,7 +88,10 @@
     const wait = add('wait', 'Thinking…');
     history.push({ role: 'user', content: q });
     try {
-      const { data, error } = await sb.functions.invoke('ask-ai', { body: { messages: history.slice(-6) } });
+      const { data, error } = await Promise.race([
+        sb.functions.invoke('ask-ai', { body: { messages: history.slice(-6) } }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 50000)),
+      ]);
       if (error || !data || !data.reply) throw error || new Error((data && data.error) || 'Empty reply');
       history.push({ role: 'assistant', content: data.reply });
       wait.remove(); add('bot', data.reply);
@@ -100,6 +103,7 @@
       try { if (e && e.context && e.context.text) detail = (await e.context.text()).slice(0, 400); } catch (_) {}
       add('err', (code === 429 ? 'Rate limit reached. Try again later.'
         : code === 401 ? 'Your session expired. Log in again.'
+        : e && e.message === 'timeout' ? 'The AI took too long. Try again.'
         : 'The AI is unavailable right now. Try again in a minute.')
         + (detail ? '\n[debug ' + code + '] ' + detail : ''));
     } finally { busy = false; send.disabled = false; input.focus(); }
